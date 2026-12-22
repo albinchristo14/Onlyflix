@@ -40,7 +40,9 @@ class OneTamilMvProvider : MainAPI() {
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
     override val mainPage = mainPageOf(
-        mainPage("$mainUrl/", "Latest Releases")
+        mainPage("$mainUrl/", "Latest Tamil Releases"),
+        mainPage("$mainUrl/search/?q=malayalam&type=forums_topic", "Malayalam Movies"),
+        mainPage("$mainUrl/search/?q=telugu&type=forums_topic", "Telugu Movies")
     )
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {

@@ -68,6 +68,14 @@ class OnlyflixProvider : MainAPI() {
         @JsonProperty("language") val language: String? = null
     )
 
+    private data class CinemetaResponse(
+        @JsonProperty("meta") val meta: CinemetaMeta? = null
+    )
+
+    private data class CinemetaMeta(
+        @JsonProperty("moviedb_id") val tmdbId: Int? = null
+    )
+
     private data class WyzieSubtitle(
         @JsonProperty("display") val display: String? = null,
         @JsonProperty("language") val language: String? = null,
@@ -112,6 +120,7 @@ class OnlyflixProvider : MainAPI() {
     // ---------------- Main page ----------------
 
     override val mainPage = mainPageOf(
+        mainPage("$mainUrl/country/in/", "Tamil, Malayalam & Indian Cinema"),
         mainPage("$mainUrl/movies/", "Latest Movies"),
         mainPage("$mainUrl/series/", "Latest TV Shows"),
         mainPage("$mainUrl/genre/action/", "Action Movies"),
@@ -374,6 +383,11 @@ class OnlyflixProvider : MainAPI() {
             loadExtractor(playerUrl, mainUrl, subtitleCallback, collector)
         }
 
+        // Extra providers (the StreamFast fallback family): built from the
+        // title's IMDb ID — plus a TMDB ID via Cinemeta for the TMDB-only
+        // ones — and resolved through the same WebView capture as VidFast.
+        extractExtraProviders(players, apiType, collector)
+
         if (collected.isNotEmpty()) {
             collected.sortedByDescending { it.quality }.forEach(callback)
             return true
@@ -529,6 +543,185 @@ class OnlyflixProvider : MainAPI() {
                 emitted = true
             }
 
+            emitted
+        }.getOrDefault(false)
+    }
+
+    private val playerPlayScript = """
+        if (!window.__ofPlayTried) {
+          window.__ofPlayTried = true;
+          setTimeout(function () {
+            try {
+              document.querySelectorAll('video').forEach(function (v) {
+                v.muted = true;
+                var p = v.play();
+                if (p && p.catch) p.catch(function () {});
+              });
+              var b = document.querySelector('[data-vf-player] button, .vf-button, button');
+              if (b) b.click();
+            } catch (e) {}
+          }, 3000);
+        }
+    """.trimIndent()
+
+    /** Providers tried, in order, after VidFast and Cineby. */
+    private val extraProviderNames = listOf(
+        "VidRock", "Cinezo", "VidZee", "VidGold", "Vidora", "VidRift", "CineLite"
+    )
+
+    private fun extraEmbedUrl(
+        provider: String,
+        imdbId: String,
+        tmdbId: Int?,
+        isTv: Boolean,
+        season: Int?,
+        episode: Int?
+    ): String? {
+        val s = season ?: 1
+        val e = episode ?: 1
+        return when (provider) {
+            "VidRock" -> if (isTv) "https://vidrock.net/tv/$imdbId/$s/$e?autoplay=true&autonext=true"
+                else "https://vidrock.net/movie/$imdbId?autoplay=true"
+            "Cinezo" -> if (isTv) "https://player.cinezo.live/embed/tv/$imdbId/$s/$e?autoplay=true"
+                else "https://player.cinezo.live/embed/movie/$imdbId?autoplay=true"
+            "VidZee" -> if (isTv) "https://player.vidzee.wtf/embed/tv/$imdbId/$s/$e?autoplay=true&autonext=true"
+                else "https://player.vidzee.wtf/embed/movie/$imdbId?autoplay=true"
+            "VidGold" -> if (isTv) "https://player.vidgold.net/embed/tv/$imdbId/$s/$e?autoplay=true&autonext=true"
+                else "https://player.vidgold.net/embed/movie/$imdbId?autoplay=true"
+            "Vidora" -> if (isTv) "https://vidora.ac/tv/$imdbId/$s/$e?autoplay=true&nextbutton=true"
+                else "https://vidora.ac/movie/$imdbId?autoplay=true"
+            "VidRift" -> {
+                val tmdb = tmdbId ?: return null
+                if (isTv) "https://embed.vidrift.net/embed/tv/$tmdb/$s/$e?autoplay=1&autonext=1"
+                else "https://embed.vidrift.net/embed/movie/$tmdb?autoplay=1"
+            }
+            "CineLite" -> if (isTv) "https://embed.cinelite.xyz/$imdbId/$s/$e"
+                else "https://embed.cinelite.xyz/$imdbId"
+            else -> null
+        }
+    }
+
+    private suspend fun getTmdbId(imdbId: String, isTv: Boolean): Int? {
+        return runCatching {
+            val kind = if (isTv) "series" else "movie"
+            val text = app.get("https://v3-cinemeta.strem.io/meta/$kind/$imdbId.json").text
+            tryParseJson<CinemetaResponse>(text)?.meta?.tmdbId
+        }.getOrNull()
+    }
+
+    private suspend fun extractExtraProviders(
+        players: List<PlayerItem>,
+        apiType: String,
+        collector: (ExtractorLink) -> Unit
+    ) {
+        val urls = players.mapNotNull { it.url }
+        val imdbId = urls.firstNotNullOfOrNull { url ->
+            Regex("""tt\d+""").find(url)?.value
+        } ?: return
+        val isTv = apiType == "episode"
+        var season: Int? = null
+        var episode: Int? = null
+        urls.firstNotNullOfOrNull { url ->
+            Regex("""/tv/[^/]+/(\d+)/(\d+)""").find(url)
+        }?.let {
+            season = it.groupValues[1].toIntOrNull()
+            episode = it.groupValues[2].toIntOrNull()
+        }
+        if (season == null) {
+            urls.firstNotNullOfOrNull { url ->
+                Regex("""/s(\d+)e(\d+)""").find(url)
+            }?.let {
+                season = it.groupValues[1].toIntOrNull()
+                episode = it.groupValues[2].toIntOrNull()
+            }
+        }
+
+        var tmdbId: Int? = null
+        var tmdbLookedUp = false
+        var successes = 0
+        for (provider in extraProviderNames) {
+            if (successes >= 2) break
+            if (provider == "VidRift" && !tmdbLookedUp) {
+                tmdbLookedUp = true
+                tmdbId = getTmdbId(imdbId, isTv)
+            }
+            val embed = extraEmbedUrl(provider, imdbId, tmdbId, isTv, season, episode)
+                ?: continue
+            if (extractViaWebView(provider, embed, collector)) successes++
+        }
+    }
+
+    /**
+     * Generic WebView capture for the StreamFast-family players: open the
+     * embed, intercept the first HLS playlist it requests, and expand it
+     * (master -> per-quality variants; media playlist -> single link).
+     */
+    private suspend fun extractViaWebView(
+        providerName: String,
+        embedUrl: String,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean {
+        return runCatching {
+            val resolver = WebViewResolver(
+                interceptUrl = Regex("""\.m3u8(\?.*)?$"""),
+                additionalUrls = listOf(Regex("""\.m3u8""")),
+                userAgent = null,
+                useOkhttp = false,
+                script = playerPlayScript,
+                timeout = 25_000L
+            )
+            val (request, extra) = resolver.resolveUsingWebView(url = embedUrl, referer = mainUrl)
+            val candidates = (listOfNotNull(request) + extra)
+                .map { it.url.toString() }
+                .distinct()
+                .sortedByDescending { it.contains("master", ignoreCase = true) }
+            if (candidates.isEmpty()) return@runCatching false
+
+            var emitted = false
+            for (candidate in candidates.take(2)) {
+                val text = runCatching {
+                    app.get(candidate, headers = mapOf("Referer" to embedUrl)).text
+                }.getOrNull() ?: continue
+                if (!text.contains("#EXTM3U")) continue
+
+                if (text.contains("#EXT-X-STREAM-INF")) {
+                    val lines = text.lines()
+                    for (i in lines.indices) {
+                        val line = lines[i].trim()
+                        if (!line.startsWith("#EXT-X-STREAM-INF")) continue
+                        val height = Regex("""RESOLUTION=\d+x(\d+)""").find(line)
+                            ?.groupValues?.get(1)?.toIntOrNull()
+                        val next = lines.getOrNull(i + 1)?.trim().orEmpty()
+                        if (next.isEmpty() || next.startsWith("#")) continue
+                        val variantUrl = runCatching {
+                            URI(candidate).resolve(next).toString()
+                        }.getOrNull() ?: continue
+                        callback(
+                            newExtractorLink(
+                                providerName,
+                                if (height != null) "$providerName ${height}p" else providerName,
+                                variantUrl,
+                                ExtractorLinkType.M3U8
+                            ) {
+                                referer = embedUrl
+                                quality = height ?: Qualities.Unknown.value
+                            }
+                        )
+                        emitted = true
+                    }
+                } else {
+                    val quality = Regex("""(\d{3,4})p""").find(candidate)
+                        ?.groupValues?.get(1)?.toIntOrNull() ?: Qualities.Unknown.value
+                    callback(
+                        newExtractorLink(providerName, providerName, candidate, ExtractorLinkType.M3U8) {
+                            referer = embedUrl
+                            this.quality = quality
+                        }
+                    )
+                    emitted = true
+                }
+                if (emitted) break
+            }
             emitted
         }.getOrDefault(false)
     }

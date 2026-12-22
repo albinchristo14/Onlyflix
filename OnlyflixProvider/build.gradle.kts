@@ -1,5 +1,5 @@
 // Use an integer for version numbers
-version = 5
+version = 6
 
 cloudstream {
     description = "OnlyFlix - Watch free HD movies & TV shows online"

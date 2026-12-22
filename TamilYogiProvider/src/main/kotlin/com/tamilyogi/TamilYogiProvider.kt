@@ -36,7 +36,7 @@ class TamilYogiProvider : MainAPI() {
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
     override val mainPage = mainPageOf(
-        mainPage("$mainUrl/", "Latest"),
+        mainPage("$mainUrl/", "Latest Tamil Movies"),
         mainPage("$mainUrl/category/tamilyogi-full-movie-online/", "New Movies"),
         mainPage("$mainUrl/category/tamil-hd-movies/", "HD Movies"),
         mainPage("$mainUrl/category/tamilyogi-dubbed-movies-online/", "Dubbed Movies"),
