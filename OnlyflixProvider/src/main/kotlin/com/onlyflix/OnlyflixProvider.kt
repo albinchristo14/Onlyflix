@@ -383,10 +383,13 @@ class OnlyflixProvider : MainAPI() {
             loadExtractor(playerUrl, mainUrl, subtitleCallback, collector)
         }
 
-        // Extra providers (the StreamFast fallback family): built from the
-        // title's IMDb ID — plus a TMDB ID via Cinemeta for the TMDB-only
-        // ones — and resolved through the same WebView capture as VidFast.
-        extractExtraProviders(players, apiType, collector)
+        // Extra providers (the StreamFast fallback family) are true
+        // fallbacks: they only run when VidFast/Cineby found nothing, so
+        // normal loads stay fast. Built from the title's IMDb ID — plus a
+        // TMDB ID via Cinemeta for the TMDB-only ones.
+        if (collected.isEmpty()) {
+            extractExtraProviders(players, apiType, collector)
+        }
 
         if (collected.isNotEmpty()) {
             collected.sortedByDescending { it.quality }.forEach(callback)
@@ -491,7 +494,7 @@ class OnlyflixProvider : MainAPI() {
                 userAgent = null,
                 useOkhttp = false,
                 script = playScript,
-                timeout = 50_000L
+                timeout = 40_000L
             )
             val (request, _) = resolver.resolveUsingWebView(url = playerUrl, referer = mainUrl)
             val masterUrl = request?.url?.toString() ?: return@runCatching false
@@ -639,8 +642,9 @@ class OnlyflixProvider : MainAPI() {
         var tmdbId: Int? = null
         var tmdbLookedUp = false
         var successes = 0
-        for (provider in extraProviderNames) {
-            if (successes >= 2) break
+        // Bounded cascade: first few providers only, stop at first success.
+        for (provider in extraProviderNames.take(4)) {
+            if (successes >= 1) break
             if (provider == "VidRift" && !tmdbLookedUp) {
                 tmdbLookedUp = true
                 tmdbId = getTmdbId(imdbId, isTv)
@@ -668,7 +672,7 @@ class OnlyflixProvider : MainAPI() {
                 userAgent = null,
                 useOkhttp = false,
                 script = playerPlayScript,
-                timeout = 25_000L
+                timeout = 15_000L
             )
             val (request, extra) = resolver.resolveUsingWebView(url = embedUrl, referer = mainUrl)
             val candidates = (listOfNotNull(request) + extra)
