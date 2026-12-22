@@ -1,0 +1,63 @@
+[
+    {
+        "fileHash": "sha256-741867f5ba1e149357a14c3887f9743c03560677f79a9754e6303e7f85e43002",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/albinchristo14/Onlyflix",
+        "fileSize": 20031,
+        "status": 1,
+        "language": "ta",
+        "authors": [
+            "albinchristo14"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 2,
+        "internalName": "OneTamilMvProvider",
+        "description": "1TamilMV - Tamil, Telugu, Malayalam & Hindi HD movie releases",
+        "url": "https://raw.githubusercontent.com/albinchristo14/Onlyflix/builds/OneTamilMvProvider.cs3",
+        "name": "OneTamilMvProvider"
+    },
+    {
+        "iconUrl": "https://onlyflix.to/wp-content/uploads/2026/07/logo-onlyflix-180-opaque.png",
+        "fileHash": "sha256-547f660f46492f0e6713be4fd41d1622455050e90570574f7018797401e0c31a",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/albinchristo14/Onlyflix",
+        "fileSize": 61320,
+        "status": 1,
+        "language": "en",
+        "authors": [
+            "albinchristo14"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 7,
+        "internalName": "OnlyflixProvider",
+        "description": "OnlyFlix - Watch free HD movies & TV shows online",
+        "url": "https://raw.githubusercontent.com/albinchristo14/Onlyflix/builds/OnlyflixProvider.cs3",
+        "name": "OnlyflixProvider"
+    },
+    {
+        "fileHash": "sha256-7b63f609a86f92a4716cf6e6c6d12d4aef81660ebc7ebb24b879cf7e26d27277",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/albinchristo14/Onlyflix",
+        "fileSize": 21621,
+        "status": 1,
+        "language": "ta",
+        "authors": [
+            "albinchristo14"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries"
+        ],
+        "version": 2,
+        "internalName": "TamilYogiProvider",
+        "description": "TamilYogi - Watch Tamil movies, dubbed movies & web series online",
+        "url": "https://raw.githubusercontent.com/albinchristo14/Onlyflix/builds/TamilYogiProvider.cs3",
+        "name": "TamilYogiProvider"
+    }
+]
