@@ -1,123 +1,91 @@
-# OnlyFlix — CloudStream Extensions
+# OnlyFlix for CloudStream
 
-CloudStream providers for [OnlyFlix](https://onlyflix.to/), TamilYogi and 1TamilMV.
+[![Build](https://github.com/albinchristo14/Onlyflix/actions/workflows/build.yml/badge.svg)](https://github.com/albinchristo14/Onlyflix/actions)
+![CloudStream](https://img.shields.io/badge/CloudStream-Extension-7c3aed)
+![4K](https://img.shields.io/badge/4K-2160p-black)
+![Tamil](https://img.shields.io/badge/Tamil-Malayalam-red)
 
-- **OnlyFlix** — watch free HD movies & TV shows online (onlyflix.to)
-- **TamilYogi** — Tamil movies, dubbed movies & web series (tamilyogi.training)
-- **1TamilMV** — Tamil, Telugu, Malayalam & Hindi HD releases (1tamilmv.de)
+**Your cinema, in your pocket.** Hollywood blockbusters in true 4K, Tamil and Malayalam
+releases front and center, complete TV series with every season and episode — all inside
+CloudStream, no browser, no tabs, no hunting for working links.
 
-Browse the latest movies and series, search the full catalog, open a title for its
-overview, ratings, cast and trailer, pick an episode, and stream it — all inside
-CloudStream, no browser needed.
+If you watch in Tamil or Malayalam, this repo puts your cinema first: a dedicated
+Indian cinema row tops the OnlyFlix home, plus two full providers just for Tamil,
+Malayalam, Telugu and Hindi releases.
 
-## Install in CloudStream
+## Get it in 30 seconds
 
-1. Open CloudStream → **Settings → Extensions → Add repository**
-2. Paste this URL:
-
+1. In CloudStream: **Settings → Extensions → Add repository**
+2. Paste:
    ```
    https://raw.githubusercontent.com/albinchristo14/Onlyflix/main/Onlyflix.json
    ```
+3. Install **OnlyFlix**, **TamilYogi**, **1TamilMV** — done. Updates arrive automatically.
 
-3. Install **OnlyFlix** from the repository list, then find it on the home tab.
+## What's inside
 
-> The plugin file itself is built by GitHub Actions and published to the `builds`
-> branch (`plugins.json` + `.cs3`). The URL above only points CloudStream at it.
+### OnlyFlix — the flagship
+Hollywood + world cinema from [onlyflix.to](https://onlyflix.to/), with Indian cinema
+pinned to the top of the home screen.
 
-## What works
+- **True 4K that doesn't buffer** — VidFast's 2160p served as an adaptive stream.
+  It holds 4K when your connection allows and steps down instead of stalling.
+- **Subtitles included** — multi-language subs for movies and episodes.
+- **Every season, every episode** — series pages load the complete episode list,
+  not just the season the site shows first.
+- **9 backup servers per title** — VidFast, Cineby plus the StreamFast fallback
+  family (VidRock, Cinezo, VidZee, VidGold, Vidora, …). If one server is down,
+  the next one plays. Best quality always lists first.
+- **Rich details** — posters, backdrops, plot, IMDb score, runtime, genres,
+  cast, trailers and recommendations.
 
-| Feature | Status |
-|---|---|
-| Home categories (Latest Movies / TV Shows + genre rows, with paging) | Working |
-| Search (movies + TV shows) | Working |
-| Movie & series details (poster, backdrop, plot, year, IMDb score, runtime, genres, cast, content rating) | Working |
-| Trailers (YouTube) | Working |
-| Recommendations ("These movies may interest you") | Working |
-| All seasons & episodes per series | Working |
-| Playback — VidFast server (up to 4K/2160p, incl. 1080p/720p/480p) | Working |
-| Playback — Cineby server (direct HLS, 1080p/720p) | Working |
-| Playback — other servers (Nontongo / CDNM …) | Best-effort — see note below |
+### TamilYogi — Tamil-first
+Tamil movies, dubbed movies and web series from TamilYogi. Latest releases and
+genre rows, full search, direct episode and movie playback.
 
-**Playback note:** OnlyFlix serves video through third-party embed players.
-VidFast is the 4K path: its vRapid server carries 2160p encodes, and the
-provider runs the real player in a WebView, captures the signed master
-playlist, and serves it as an adaptive "VidFast Auto 4K" source (plus pinned
-2160p/1080p/720p/480p variants). The adaptive source adjusts quality to your
-connection instead of buffering on a fixed 2160p stream, and subtitles are
-loaded from VidFast's own subtitle service for movies and episodes. Cineby is the fast
-fallback: the provider replays the player's own resolve call and plays the
-direct HLS stream it returns. For the remaining servers (Nontongo, CDNM, …)
-the provider asks the site for the current server list for the exact
-movie/episode you picked and hands each embed to CloudStream's extractors;
-servers with a matching extractor play directly, and the rest are listed as
-fallback sources with their advertised quality.
+### 1TamilMV — South cinema hub
+Tamil, Malayalam, Telugu and Hindi HD releases from 1TamilMV, with dedicated
+Malayalam and Telugu rows alongside the latest Tamil releases.
 
-All sources are served best-quality-first (4K/2160p, then 1080p, 720p, …)
-across every provider, so whenever any provider carries a 4K encode it is
-the first source listed and the one that plays by default.
+> TamilYogi and 1TamilMV are VPN-only in some regions and rotate domains often.
+> If a domain stops working, it is a one-line fix — see below.
 
-## TamilYogi & 1TamilMV notes
+## Tips for the best experience
 
-- **TamilYogi** (`TamilYogiProvider`) browses the site's latest posts and
-  category pages, searches with `/?s=`, and plays through the embed iframe on
-  each title page (direct MP4/HLS links are pulled from the embed, best
-  quality first).
-- **1TamilMV** (`OneTamilMvProvider`) reads the forum's latest release topics,
-  searches forum topics, and resolves the watch/download host links in the
-  first post of each topic through CloudStream's extractors.
+- **For 4K:** pick the source named *VidFast Auto 4K*. Give it a few extra
+  seconds on first load — it boots the real player to unlock the signed stream.
+- **If a title buffers:** your connection can't hold 2160p right now. The Auto
+  source will step down by itself, or pick a pinned 1080p source.
+- **If a source fails:** just try the next one in the list — that's what the
+  backups are for.
+- **Missing Tamil/Malayalam title?** Search it by name. New releases land on
+  TamilYogi and 1TamilMV first.
 
-Both sites are reachable only through a VPN in some regions and rotate
-domains often. When a domain changes, update the single `mainUrl` line at the
-top of the provider file, bump its `version` in its `build.gradle.kts`, and
-push — GitHub Actions republishes automatically:
+## For contributors
 
+Provider sources live here:
+
+- `OnlyflixProvider/src/main/kotlin/com/onlyflix/OnlyflixProvider.kt`
 - `TamilYogiProvider/src/main/kotlin/com/tamilyogi/TamilYogiProvider.kt`
 - `OneTamilMvProvider/src/main/kotlin/com/onetamilmv/OneTamilMvProvider.kt`
 
-## How it works
+**Domain rotation** (common for the Tamil providers): change the single
+`mainUrl` line at the top of the provider file, bump `version` in that
+module's `build.gradle.kts`, push — GitHub Actions rebuilds and republishes
+automatically.
 
-- Listings, search and details are parsed from the site's own pages
-  (`article.of-title-card-v2` cards are shared by every archive/search page).
-- Episodes come from the same `admin-ajax.php` call the website makes
-  (`of_home_hero_tv_episodes`), so every season shows up, not just the one the
-  page renders first.
-- Stream servers come from the site's player endpoint
-  `GET /ofx-players/{postId}?type=movie|episode` — the same endpoint the site's
-  player uses — so the servers you see are the servers the site would offer.
+**How it works, briefly:** listings and details are parsed from each site's own
+pages; OnlyFlix episodes come from the site's own episode endpoint; stream
+servers come from the site's player endpoint; VidFast 4K is captured from the
+real player via a WebView and served adaptive; the rest resolve through
+CloudStream extractors.
 
-## Building
-
-### With GitHub Actions (recommended)
-
-Pushing to `main`/`master` runs `.github/workflows/build.yml`, which builds the
-plugin and force-publishes `OnlyflixProvider.cs3` + `plugins.json` to the
-`builds` branch.
-
-One-time setup — the workflow expects a `builds` branch to exist:
-
+**Build locally** (JDK 17 + Android SDK):
 ```bash
-git checkout --orphan builds
-git rm -rf .
-git commit --allow-empty -m "init builds"
-git push origin builds
-git checkout main
+./gradlew make makePluginsJson
 ```
 
-### Locally
+Found a broken title or domain? [Open an issue](https://github.com/albinchristo14/Onlyflix/issues)
+with the title name and which source you tried — that's the fastest way to get it fixed.
 
-Requires JDK 17 and the Android SDK:
-
-```bash
-./gradlew OnlyflixProvider:make makePluginsJson
-```
-
-The built plugin lands in `OnlyflixProvider/build/` and the plugin list in
-`build/plugins.json`.
-
-## Disclaimer
-
-This extension works like an ordinary browser: it fetches pages and video files
-from the internet and does not host any content. The content it can access is
-hosted by the websites it browses, not by this repository or the CloudStream
-app. Any intellectual-property concerns should be directed at the actual file
-hosts. Use at your own responsibility under your local laws.
+If this saves you a movie night, leave a star. Enjoy the show.
