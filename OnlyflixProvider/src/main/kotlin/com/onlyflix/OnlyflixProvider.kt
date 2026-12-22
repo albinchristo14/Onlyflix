@@ -28,6 +28,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream3.newSubtitleFile
 import com.lagradost.cloudstream3.network.WebViewResolver
 import com.lagradost.nicehttp.JsonAsString
 import org.jsoup.nodes.Document
@@ -65,6 +66,12 @@ class OnlyflixProvider : MainAPI() {
         @JsonProperty("name") val serverName: String? = null,
         @JsonProperty("quality") val quality: String? = null,
         @JsonProperty("language") val language: String? = null
+    )
+
+    private data class WyzieSubtitle(
+        @JsonProperty("display") val display: String? = null,
+        @JsonProperty("language") val language: String? = null,
+        @JsonProperty("url") val url: String? = null
     )
 
     private data class CinebyResolveResponse(
@@ -359,7 +366,7 @@ class OnlyflixProvider : MainAPI() {
         orderedPlayers.forEach { player ->
             val playerUrl = player.url ?: return@forEach
             if (playerUrl.contains("vidfast", ignoreCase = true)) {
-                extractVidFast(playerUrl, collector)
+                extractVidFast(playerUrl, subtitleCallback, collector)
             }
             if (playerUrl.contains("vpn84.xyz")) {
                 extractCineby(playerUrl, collector)
@@ -407,8 +414,41 @@ class OnlyflixProvider : MainAPI() {
      */
     private suspend fun extractVidFast(
         embedUrl: String,
+        subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
+        // Subtitles come from VidFast's own wyzie service — a plain GET, no
+        // WebView needed. They attach to whichever source the user plays.
+        runCatching {
+            val imdbId = Regex("""tt\d+""").find(embedUrl)?.value
+            if (imdbId != null) {
+                val tvMatch = Regex("""/tv/[^/]+/(\d+)/(\d+)""").find(embedUrl)
+                val subUrl = buildString {
+                    append("https://player.vidfast.vc/wyzie?id=").append(imdbId)
+                    if (tvMatch != null) {
+                        append("&season=").append(tvMatch.groupValues[1])
+                        append("&episode=").append(tvMatch.groupValues[2])
+                    }
+                    append("&v=1")
+                }
+                val subs = tryParseJson<List<WyzieSubtitle>>(
+                    app.get(subUrl, headers = mapOf("Referer" to "https://player.vidfast.vc/")).text
+                ).orEmpty()
+                subs.filter { !it.url.isNullOrBlank() }
+                    .distinctBy { it.language ?: it.display }
+                    .forEach { sub ->
+                        subtitleCallback(
+                            newSubtitleFile(
+                                sub.display ?: sub.language ?: "Unknown",
+                                sub.url!!
+                            ) {
+                                headers = mapOf("Referer" to "https://player.vidfast.vc/")
+                            }
+                        )
+                    }
+            }
+        }
+
         return runCatching {
             val playerUrl = buildString {
                 append(embedUrl.replaceFirst("vidfast.vc", "player.vidfast.vc"))
@@ -448,8 +488,23 @@ class OnlyflixProvider : MainAPI() {
             ).text
             if (!master.contains("#EXTM3U")) return@runCatching false
 
+            // Master playlist first: ExoPlayer adapts quality to the current
+            // connection (2160p when bandwidth allows, lower instead of
+            // buffering when it doesn't) and exposes all in-playlist tracks.
+            callback(
+                newExtractorLink(
+                    "VidFast",
+                    "VidFast Auto 4K",
+                    masterUrl,
+                    ExtractorLinkType.M3U8
+                ) {
+                    referer = "https://player.vidfast.vc/"
+                    quality = 2160
+                }
+            )
+
             val lines = master.lines()
-            var emitted = false
+            var emitted = true
             for (i in lines.indices) {
                 val line = lines[i].trim()
                 if (!line.startsWith("#EXT-X-STREAM-INF")) continue
@@ -474,15 +529,7 @@ class OnlyflixProvider : MainAPI() {
                 emitted = true
             }
 
-            if (!emitted) {
-                callback(
-                    newExtractorLink("VidFast", "VidFast", masterUrl, ExtractorLinkType.M3U8) {
-                        referer = "https://player.vidfast.vc/"
-                        quality = Qualities.Unknown.value
-                    }
-                )
-            }
-            true
+            emitted
         }.getOrDefault(false)
     }
 

@@ -41,7 +41,10 @@ CloudStream, no browser needed.
 **Playback note:** OnlyFlix serves video through third-party embed players.
 VidFast is the 4K path: its vRapid server carries 2160p encodes, and the
 provider runs the real player in a WebView, captures the signed master
-playlist, and serves every variant (2160p first). Cineby is the fast
+playlist, and serves it as an adaptive "VidFast Auto 4K" source (plus pinned
+2160p/1080p/720p/480p variants). The adaptive source adjusts quality to your
+connection instead of buffering on a fixed 2160p stream, and subtitles are
+loaded from VidFast's own subtitle service for movies and episodes. Cineby is the fast
 fallback: the provider replays the player's own resolve call and plays the
 direct HLS stream it returns. For the remaining servers (Nontongo, CDNM, …)
 the provider asks the site for the current server list for the exact
