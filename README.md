@@ -34,17 +34,20 @@ CloudStream, no browser needed.
 | Trailers (YouTube) | Working |
 | Recommendations ("These movies may interest you") | Working |
 | All seasons & episodes per series | Working |
+| Playback — VidFast server (up to 4K/2160p, incl. 1080p/720p/480p) | Working |
 | Playback — Cineby server (direct HLS, 1080p/720p) | Working |
-| Playback — other servers (VidFast / Nontongo / CDNM …) | Best-effort — see note below |
+| Playback — other servers (Nontongo / CDNM …) | Best-effort — see note below |
 
 **Playback note:** OnlyFlix serves video through third-party embed players.
-The Cineby player is fully supported: the provider replays the player's own
-resolve call and plays the direct HLS stream it returns, in every quality the
-player offers. For the remaining servers (VidFast, Nontongo, CDNM, …) the
-provider asks the site for the current server list for the exact movie/episode
-you picked and hands each embed to CloudStream's extractors; servers with a
-matching extractor play directly, and the rest are listed as fallback sources
-with their advertised quality. Pick the **Cineby** source for reliable playback.
+VidFast is the 4K path: its vRapid server carries 2160p encodes, and the
+provider runs the real player in a WebView, captures the signed master
+playlist, and serves every variant (2160p first). Cineby is the fast
+fallback: the provider replays the player's own resolve call and plays the
+direct HLS stream it returns. For the remaining servers (Nontongo, CDNM, …)
+the provider asks the site for the current server list for the exact
+movie/episode you picked and hands each embed to CloudStream's extractors;
+servers with a matching extractor play directly, and the rest are listed as
+fallback sources with their advertised quality.
 
 All sources are served best-quality-first (4K/2160p, then 1080p, 720p, …)
 across every provider, so whenever any provider carries a 4K encode it is

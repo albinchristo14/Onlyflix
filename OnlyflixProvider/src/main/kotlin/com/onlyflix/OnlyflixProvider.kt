@@ -28,6 +28,7 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.cloudstream3.network.WebViewResolver
 import com.lagradost.nicehttp.JsonAsString
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
@@ -357,6 +358,9 @@ class OnlyflixProvider : MainAPI() {
 
         orderedPlayers.forEach { player ->
             val playerUrl = player.url ?: return@forEach
+            if (playerUrl.contains("vidfast", ignoreCase = true)) {
+                extractVidFast(playerUrl, collector)
+            }
             if (playerUrl.contains("vpn84.xyz")) {
                 extractCineby(playerUrl, collector)
             }
@@ -389,6 +393,97 @@ class OnlyflixProvider : MainAPI() {
                 )
             }
         return players.isNotEmpty()
+    }
+
+    /**
+     * VidFast extractor — the 4K path.
+     *
+     * VidFast's streams sit behind an obfuscated "protection" flow that no
+     * static extractor can follow for long. Instead we open the real player
+     * (vRapid server preselected — it carries 2160p encodes) in a WebView,
+     * intercept the signed master playlist request, then expand the master
+     * into one link per variant (2160p/1080p/720p/480p). The signed CDN URLs
+     * work over plain HTTP afterwards.
+     */
+    private suspend fun extractVidFast(
+        embedUrl: String,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean {
+        return runCatching {
+            val playerUrl = buildString {
+                append(embedUrl.replaceFirst("vidfast.vc", "player.vidfast.vc"))
+                append(if (embedUrl.contains("?")) "&" else "?")
+                append("server=vRapid")
+            }
+            val playScript = """
+                if (!window.__ofPlayTried) {
+                  window.__ofPlayTried = true;
+                  setTimeout(function () {
+                    try {
+                      document.querySelectorAll('video').forEach(function (v) {
+                        v.muted = true;
+                        var p = v.play();
+                        if (p && p.catch) p.catch(function () {});
+                      });
+                      var b = document.querySelector('[data-vf-player] button, .vf-button, button');
+                      if (b) b.click();
+                    } catch (e) {}
+                  }, 3000);
+                }
+            """.trimIndent()
+
+            val resolver = WebViewResolver(
+                interceptUrl = Regex("""master\.m3u8"""),
+                userAgent = null,
+                useOkhttp = false,
+                script = playScript,
+                timeout = 50_000L
+            )
+            val (request, _) = resolver.resolveUsingWebView(url = playerUrl, referer = mainUrl)
+            val masterUrl = request?.url?.toString() ?: return@runCatching false
+
+            val master = app.get(
+                masterUrl,
+                headers = mapOf("Referer" to "https://player.vidfast.vc/")
+            ).text
+            if (!master.contains("#EXTM3U")) return@runCatching false
+
+            val lines = master.lines()
+            var emitted = false
+            for (i in lines.indices) {
+                val line = lines[i].trim()
+                if (!line.startsWith("#EXT-X-STREAM-INF")) continue
+                val height = Regex("""RESOLUTION=\d+x(\d+)""").find(line)
+                    ?.groupValues?.get(1)?.toIntOrNull()
+                val next = lines.getOrNull(i + 1)?.trim().orEmpty()
+                if (next.isEmpty() || next.startsWith("#")) continue
+                val variantUrl = runCatching {
+                    URI(masterUrl).resolve(next).toString()
+                }.getOrNull() ?: continue
+                callback(
+                    newExtractorLink(
+                        "VidFast",
+                        if (height != null) "VidFast ${height}p" else "VidFast",
+                        variantUrl,
+                        ExtractorLinkType.M3U8
+                    ) {
+                        referer = "https://player.vidfast.vc/"
+                        quality = height ?: Qualities.Unknown.value
+                    }
+                )
+                emitted = true
+            }
+
+            if (!emitted) {
+                callback(
+                    newExtractorLink("VidFast", "VidFast", masterUrl, ExtractorLinkType.M3U8) {
+                        referer = "https://player.vidfast.vc/"
+                        quality = Qualities.Unknown.value
+                    }
+                )
+            }
+            true
+        }.getOrDefault(false)
     }
 
     /**
