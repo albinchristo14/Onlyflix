@@ -37,9 +37,8 @@ jobs:
         with:
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
+      # The ubuntu-latest runner ships an Android SDK (ANDROID_HOME is set);
+      # AGP downloads any missing platform/build-tools automatically.
       - name: Build Plugins
         run: |
           cd $GITHUB_WORKSPACE/src
