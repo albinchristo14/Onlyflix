@@ -1,6 +1,10 @@
-# OnlyFlix — CloudStream Extension
+# OnlyFlix — CloudStream Extensions
 
-A CloudStream provider for [OnlyFlix](https://onlyflix.to/) — watch free HD movies & TV shows online.
+CloudStream providers for [OnlyFlix](https://onlyflix.to/), TamilYogi and 1TamilMV.
+
+- **OnlyFlix** — watch free HD movies & TV shows online (onlyflix.to)
+- **TamilYogi** — Tamil movies, dubbed movies & web series (tamilyogi.training)
+- **1TamilMV** — Tamil, Telugu, Malayalam & Hindi HD releases (1tamilmv.de)
 
 Browse the latest movies and series, search the full catalog, open a title for its
 overview, ratings, cast and trailer, pick an episode, and stream it — all inside
@@ -45,6 +49,24 @@ with their advertised quality. Pick the **Cineby** source for reliable playback.
 All sources are served best-quality-first (4K/2160p, then 1080p, 720p, …)
 across every provider, so whenever any provider carries a 4K encode it is
 the first source listed and the one that plays by default.
+
+## TamilYogi & 1TamilMV notes
+
+- **TamilYogi** (`TamilYogiProvider`) browses the site's latest posts and
+  category pages, searches with `/?s=`, and plays through the embed iframe on
+  each title page (direct MP4/HLS links are pulled from the embed, best
+  quality first).
+- **1TamilMV** (`OneTamilMvProvider`) reads the forum's latest release topics,
+  searches forum topics, and resolves the watch/download host links in the
+  first post of each topic through CloudStream's extractors.
+
+Both sites are reachable only through a VPN in some regions and rotate
+domains often. When a domain changes, update the single `mainUrl` line at the
+top of the provider file, bump its `version` in its `build.gradle.kts`, and
+push — GitHub Actions republishes automatically:
+
+- `TamilYogiProvider/src/main/kotlin/com/tamilyogi/TamilYogiProvider.kt`
+- `OneTamilMvProvider/src/main/kotlin/com/onetamilmv/OneTamilMvProvider.kt`
 
 ## How it works
 

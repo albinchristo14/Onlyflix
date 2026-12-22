@@ -1,7 +1,7 @@
 {
   "name": "OnlyFlix Repo",
   "iconUrl": "https://onlyflix.to/wp-content/uploads/2026/07/logo-onlyflix-180-opaque.png",
-  "description": "OnlyFlix - Watch free HD movies & TV shows online (onlyflix.to)",
+  "description": "OnlyFlix (onlyflix.to), TamilYogi and 1TamilMV providers for CloudStream",
   "manifestVersion": 1,
   "pluginLists": [
     "https://raw.githubusercontent.com/albinchristo14/Onlyflix/builds/plugins.json"
