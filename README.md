@@ -30,14 +30,17 @@ CloudStream, no browser needed.
 | Trailers (YouTube) | Working |
 | Recommendations ("These movies may interest you") | Working |
 | All seasons & episodes per series | Working |
-| Playback (VidFast / Cineby / Nontongo and other servers the site offers) | Best-effort — see note below |
+| Playback — Cineby server (direct HLS, 1080p/720p) | Working |
+| Playback — other servers (VidFast / Nontongo / CDNM …) | Best-effort — see note below |
 
-**Playback note:** OnlyFlix serves video through third-party embed players
-(VidFast, Cineby, Nontongo, CDNM, …). This provider asks the site for the current
-server list for the exact movie/episode you picked and hands each embed to
-CloudStream's extractors. Servers with a matching extractor play directly; the
-rest are listed as fallback sources with their advertised quality. Extractor
-coverage improves as CloudStream and this provider are updated.
+**Playback note:** OnlyFlix serves video through third-party embed players.
+The Cineby player is fully supported: the provider replays the player's own
+resolve call and plays the direct HLS stream it returns, in every quality the
+player offers. For the remaining servers (VidFast, Nontongo, CDNM, …) the
+provider asks the site for the current server list for the exact movie/episode
+you picked and hands each embed to CloudStream's extractors; servers with a
+matching extractor play directly, and the rest are listed as fallback sources
+with their advertised quality. Pick the **Cineby** source for reliable playback.
 
 ## How it works
 

@@ -28,8 +28,10 @@ import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import com.lagradost.nicehttp.JsonAsString
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
+import java.net.URI
 import java.net.URLEncoder
 
 class OnlyflixProvider : MainAPI() {
@@ -62,6 +64,19 @@ class OnlyflixProvider : MainAPI() {
         @JsonProperty("name") val serverName: String? = null,
         @JsonProperty("quality") val quality: String? = null,
         @JsonProperty("language") val language: String? = null
+    )
+
+    private data class CinebyResolveResponse(
+        @JsonProperty("ok") val ok: Boolean? = null,
+        @JsonProperty("format") val format: String? = null,
+        @JsonProperty("url") val url: String? = null,
+        @JsonProperty("qualities") val qualities: List<CinebyQuality>? = null
+    )
+
+    private data class CinebyQuality(
+        @JsonProperty("height") val height: Int? = null,
+        @JsonProperty("label") val label: String? = null,
+        @JsonProperty("url") val url: String? = null
     )
 
     private data class TvEpisodesResponse(
@@ -327,6 +342,9 @@ class OnlyflixProvider : MainAPI() {
         var emitted = false
         players.forEach { player ->
             val playerUrl = player.url ?: return@forEach
+            if (playerUrl.contains("vpn84.xyz")) {
+                if (extractCineby(playerUrl, callback)) emitted = true
+            }
             loadExtractor(playerUrl, mainUrl, subtitleCallback) { link ->
                 emitted = true
                 callback(link)
@@ -348,6 +366,76 @@ class OnlyflixProvider : MainAPI() {
             }
         }
         return true
+    }
+
+    /**
+     * Cineby (player.vpn84.xyz) extractor.
+     *
+     * The embed page carries `data-base`, `data-type`, `data-id`, `data-season`
+     * and `data-episode` on the <html> tag. Its player resolves a direct stream
+     * via `POST {base}/api/resolve` with that spec as JSON, returning an HLS
+     * (or MP4) URL plus quality variants. We replay the exact same call.
+     */
+    private suspend fun extractCineby(
+        embedUrl: String,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean {
+        return runCatching {
+            val doc = app.get(embedUrl, headers = mapOf("Referer" to "$mainUrl/")).document
+            val root = doc.selectFirst("html") ?: return@runCatching false
+            val basePath = root.attr("data-base")
+            val type = root.attr("data-type").ifBlank { "r2" }
+            val id = root.attr("data-id")
+            if (id.isBlank()) return@runCatching false
+            val season = root.attr("data-season").toIntOrNull() ?: 0
+            val episode = root.attr("data-episode").toIntOrNull() ?: 0
+
+            val uri = URI(embedUrl)
+            val origin = buildString {
+                append(uri.scheme).append("://").append(uri.host)
+                if (uri.port != -1) append(":").append(uri.port)
+            }
+
+            val payload = """{"type":"$type","id":"$id","season":$season,"episode":$episode,"index":0}"""
+            val text = app.post(
+                "$origin$basePath/api/resolve",
+                headers = mapOf("Referer" to embedUrl, "Origin" to origin),
+                json = JsonAsString(payload)
+            ).text
+
+            val res = tryParseJson<CinebyResolveResponse>(text) ?: return@runCatching false
+            if (res.ok != true) return@runCatching false
+
+            val linkType = if (res.format.equals("mp4", ignoreCase = true)) {
+                ExtractorLinkType.VIDEO
+            } else {
+                ExtractorLinkType.M3U8
+            }
+            val qualities = res.qualities.orEmpty().filter { !it.url.isNullOrBlank() }
+            val links = if (qualities.isNotEmpty()) {
+                qualities
+            } else {
+                listOf(CinebyQuality(null, null, res.url))
+            }
+
+            var any = false
+            links.forEach { quality ->
+                val linkUrl = quality.url?.ifBlank { null } ?: return@forEach
+                callback(
+                    newExtractorLink(
+                        "Cineby",
+                        listOf("Cineby", quality.label).filterNotNull().joinToString(" "),
+                        linkUrl,
+                        linkType
+                    ) {
+                        referer = origin
+                        this.quality = quality.height ?: Qualities.Unknown.value
+                    }
+                )
+                any = true
+            }
+            any
+        }.getOrDefault(false)
     }
 
     // ---------------- Helpers ----------------
