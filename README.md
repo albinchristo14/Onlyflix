@@ -1,2 +1,88 @@
-# Onlyflix
-A OnlyFlix Cloudstream Provider
+# OnlyFlix — CloudStream Extension
+
+A CloudStream provider for [OnlyFlix](https://onlyflix.to/) — watch free HD movies & TV shows online.
+
+Browse the latest movies and series, search the full catalog, open a title for its
+overview, ratings, cast and trailer, pick an episode, and stream it — all inside
+CloudStream, no browser needed.
+
+## Install in CloudStream
+
+1. Open CloudStream → **Settings → Extensions → Add repository**
+2. Paste this URL:
+
+   ```
+   https://raw.githubusercontent.com/albinchristo14/Onlyflix/main/Onlyflix.json
+   ```
+
+3. Install **OnlyFlix** from the repository list, then find it on the home tab.
+
+> The plugin file itself is built by GitHub Actions and published to the `builds`
+> branch (`plugins.json` + `.cs3`). The URL above only points CloudStream at it.
+
+## What works
+
+| Feature | Status |
+|---|---|
+| Home categories (Latest Movies / TV Shows + genre rows, with paging) | Working |
+| Search (movies + TV shows) | Working |
+| Movie & series details (poster, backdrop, plot, year, IMDb score, runtime, genres, cast, content rating) | Working |
+| Trailers (YouTube) | Working |
+| Recommendations ("These movies may interest you") | Working |
+| All seasons & episodes per series | Working |
+| Playback (VidFast / Cineby / Nontongo and other servers the site offers) | Best-effort — see note below |
+
+**Playback note:** OnlyFlix serves video through third-party embed players
+(VidFast, Cineby, Nontongo, CDNM, …). This provider asks the site for the current
+server list for the exact movie/episode you picked and hands each embed to
+CloudStream's extractors. Servers with a matching extractor play directly; the
+rest are listed as fallback sources with their advertised quality. Extractor
+coverage improves as CloudStream and this provider are updated.
+
+## How it works
+
+- Listings, search and details are parsed from the site's own pages
+  (`article.of-title-card-v2` cards are shared by every archive/search page).
+- Episodes come from the same `admin-ajax.php` call the website makes
+  (`of_home_hero_tv_episodes`), so every season shows up, not just the one the
+  page renders first.
+- Stream servers come from the site's player endpoint
+  `GET /ofx-players/{postId}?type=movie|episode` — the same endpoint the site's
+  player uses — so the servers you see are the servers the site would offer.
+
+## Building
+
+### With GitHub Actions (recommended)
+
+Pushing to `main`/`master` runs `.github/workflows/build.yml`, which builds the
+plugin and force-publishes `OnlyflixProvider.cs3` + `plugins.json` to the
+`builds` branch.
+
+One-time setup — the workflow expects a `builds` branch to exist:
+
+```bash
+git checkout --orphan builds
+git rm -rf .
+git commit --allow-empty -m "init builds"
+git push origin builds
+git checkout main
+```
+
+### Locally
+
+Requires JDK 17 and the Android SDK:
+
+```bash
+./gradlew OnlyflixProvider:make makePluginsJson
+```
+
+The built plugin lands in `OnlyflixProvider/build/` and the plugin list in
+`build/plugins.json`.
+
+## Disclaimer
+
+This extension works like an ordinary browser: it fetches pages and video files
+from the internet and does not host any content. The content it can access is
+hosted by the websites it browses, not by this repository or the CloudStream
+app. Any intellectual-property concerns should be directed at the actual file
+hosts. Use at your own responsibility under your local laws.

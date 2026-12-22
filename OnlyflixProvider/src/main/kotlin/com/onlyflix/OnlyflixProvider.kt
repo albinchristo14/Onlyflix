@@ -1,0 +1,380 @@
+package com.onlyflix
+
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.Actor
+import com.lagradost.cloudstream3.ActorData
+import com.lagradost.cloudstream3.Episode
+import com.lagradost.cloudstream3.HomePageResponse
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.MainPageRequest
+import com.lagradost.cloudstream3.Score
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.TrailerData
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.mainPage
+import com.lagradost.cloudstream3.mainPageOf
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newHomePageResponse
+import com.lagradost.cloudstream3.newMovieLoadResponse
+import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
+import com.lagradost.cloudstream3.newTvSeriesSearchResponse
+import com.lagradost.cloudstream3.utils.AppUtils.tryParseJson
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.lagradost.cloudstream3.utils.Qualities
+import com.lagradost.cloudstream3.utils.loadExtractor
+import com.lagradost.cloudstream3.utils.newExtractorLink
+import org.jsoup.nodes.Document
+import org.jsoup.parser.Parser
+import java.net.URLEncoder
+
+class OnlyflixProvider : MainAPI() {
+    override var mainUrl = "https://onlyflix.to"
+    override var name = "OnlyFlix"
+    override var lang = "en"
+
+    override val hasMainPage = true
+    override val hasDownloadSupport = true
+    override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
+
+    // ---------------- JSON models ----------------
+
+    data class LinkData(
+        @JsonProperty("id") val id: Int? = null,
+        @JsonProperty("type") val type: String? = null
+    )
+
+    private data class PlayersResponse(
+        @JsonProperty("success") val success: Boolean? = null,
+        @JsonProperty("data") val data: PlayersData? = null
+    )
+
+    private data class PlayersData(
+        @JsonProperty("players") val players: List<PlayerItem>? = null
+    )
+
+    private data class PlayerItem(
+        @JsonProperty("url") val url: String? = null,
+        @JsonProperty("name") val serverName: String? = null,
+        @JsonProperty("quality") val quality: String? = null,
+        @JsonProperty("language") val language: String? = null
+    )
+
+    private data class TvEpisodesResponse(
+        @JsonProperty("success") val success: Boolean? = null,
+        @JsonProperty("data") val data: TvEpisodesData? = null
+    )
+
+    private data class TvEpisodesData(
+        @JsonProperty("seasons") val seasons: List<TvSeason>? = null
+    )
+
+    private data class TvSeason(
+        @JsonProperty("season") val season: Int? = null,
+        @JsonProperty("episodes") val episodes: List<TvEpisodeItem>? = null
+    )
+
+    private data class TvEpisodeItem(
+        @JsonProperty("id") val id: Int? = null,
+        @JsonProperty("title") val title: String? = null,
+        @JsonProperty("permalink") val permalink: String? = null,
+        @JsonProperty("season") val season: Int? = null,
+        @JsonProperty("episode") val episode: Int? = null
+    )
+
+    // ---------------- Main page ----------------
+
+    override val mainPage = mainPageOf(
+        mainPage("$mainUrl/movies/", "Latest Movies"),
+        mainPage("$mainUrl/series/", "Latest TV Shows"),
+        mainPage("$mainUrl/genre/action/", "Action Movies"),
+        mainPage("$mainUrl/genre/comedy/", "Comedy Movies"),
+        mainPage("$mainUrl/genre/drama/", "Drama Movies"),
+        mainPage("$mainUrl/genre/horror/", "Horror Movies"),
+        mainPage("$mainUrl/genre/romance/", "Romance Movies"),
+        mainPage("$mainUrl/genre/science-fiction/", "Sci-Fi Movies"),
+        mainPage("$mainUrl/genre/thriller/", "Thriller Movies"),
+        mainPage("$mainUrl/genre/animation/", "Animation Movies")
+    )
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        val url = if (page <= 1) request.data else "${request.data}page/$page/"
+        val doc = app.get(url).document
+        val items = parseCards(doc)
+        val hasNext = doc.select(".pagination a.page-link")
+            .any { it.attr("href").contains("/page/${page + 1}/") }
+        return newHomePageResponse(request.name, items, hasNext = hasNext)
+    }
+
+    // ---------------- Cards ----------------
+
+    private fun parseCards(doc: Document): List<SearchResponse> {
+        return doc.select("article.of-title-card-v2").mapNotNull { el ->
+            val title = el.attr("data-title").ifBlank {
+                el.selectFirst(".of-title-card-v2__title")?.text()?.trim().orEmpty()
+            }
+            if (title.isBlank()) return@mapNotNull null
+
+            val url = el.attr("data-url").ifBlank {
+                el.selectFirst("a[href]")?.attr("href").orEmpty()
+            }
+            if (url.isBlank()) return@mapNotNull null
+
+            val kind = el.attr("data-ofa-kind")
+            val isTv = kind.contains("tv", ignoreCase = true) || url.contains("/series/")
+            val poster = el.selectFirst("img.of-title-card-v2__poster")?.let { img ->
+                img.attr("data-src").ifBlank { img.attr("src") }
+            }?.ifBlank { null }
+            val year = el.attr("data-year").toIntOrNull()
+            val score = Score.from10(el.attr("data-rating").ifBlank { null })
+
+            if (isTv) {
+                newTvSeriesSearchResponse(title, url, TvType.TvSeries) {
+                    this.posterUrl = poster
+                    this.year = year
+                    this.score = score
+                }
+            } else {
+                newMovieSearchResponse(title, url, TvType.Movie) {
+                    this.posterUrl = poster
+                    this.year = year
+                    this.score = score
+                }
+            }
+        }
+    }
+
+    // ---------------- Search ----------------
+
+    override suspend fun search(query: String): List<SearchResponse> {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val doc = app.get("$mainUrl/?s=$encoded").document
+        return parseCards(doc)
+    }
+
+    // ---------------- Load ----------------
+
+    override suspend fun load(url: String): LoadResponse {
+        val doc = app.get(url).document
+        val isTv = url.contains("/series/")
+
+        val title = doc.selectFirst("h1.mb-4")?.text()?.trim().orEmpty()
+            .ifBlank { doc.selectFirst(".player-poster__title")?.text()?.trim().orEmpty() }
+        val poster = doc.selectFirst("img.movie-poster")?.attr("src")?.ifBlank { null }
+        val backdrop = doc.selectFirst(".player-poster__art")?.attr("style")
+            ?.let { style -> Regex("""url\(["']?(https?://[^"')]+)""").find(style)?.groupValues?.get(1) }
+        val plot = doc.selectFirst(".movie-overview p")?.text()?.trim()?.ifBlank { null }
+            ?: doc.selectFirst(".movie-overview")?.text()?.trim()?.ifBlank { null }
+        val year = doc.infoValue("Release Year")?.filter { it.isDigit() }?.toIntOrNull()
+            ?: doc.selectFirst(".player-poster__year")?.text()?.filter { it.isDigit() }?.toIntOrNull()
+        val score = Score.from10(doc.selectFirst(".player-poster__rating-value")?.text()?.trim())
+        val durationText = doc.infoValue("Runtime") ?: doc.infoValue("Episode Runtime")
+        val duration = parseDurationMinutes(durationText)
+        val genres = doc.infoLinks("Genre")
+        val cast = doc.infoValue("Cast")
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        val contentRating = doc.infoValue("Rated")
+        val logo = doc.selectFirst(".of-single-title-logo__img-fallback")?.attr("src")?.ifBlank { null }
+        val trailerId = Regex("""youtube\.com/embed/([A-Za-z0-9_-]{6,})""")
+            .find(doc.html())?.groupValues?.get(1)
+        val recommendations = parseCards(doc).filter { it.url != url }.take(18)
+
+        if (!isTv) {
+            val frame = doc.selectFirst(".player-frame")
+            val postId = frame?.attr("data-player-post-id")?.toIntOrNull()
+            return newMovieLoadResponse(title, url, TvType.Movie, LinkData(postId, "movie")) {
+                this.posterUrl = poster
+                this.backgroundPosterUrl = backdrop
+                this.logoUrl = logo
+                this.year = year
+                this.plot = plot
+                this.score = score
+                this.duration = duration
+                this.tags = genres
+                this.contentRating = contentRating
+                this.actors = cast.map { ActorData(Actor(it)) }
+                this.recommendations = recommendations
+                trailerId?.let { trailers.add(TrailerData("https://www.youtube.com/watch?v=$it", null, false)) }
+            }
+        }
+
+        val html = doc.html()
+        val seriesId = Regex(""""seriesPostId":(\d+)""").find(html)?.groupValues?.get(1)
+            ?: Regex(""""postId":(\d+)""").find(html)?.groupValues?.get(1)
+            ?: doc.selectFirst(".player-frame")?.attr("data-player-post-id")?.ifBlank { null }
+        val nonce = doc.selectFirst(".player-frame")?.attr("data-player-nonce")?.ifBlank { null }
+
+        var episodes = fetchEpisodes(seriesId, nonce, url, title)
+        if (episodes.isEmpty()) episodes = parseDomEpisodes(doc)
+
+        return newTvSeriesLoadResponse(title, url, TvType.TvSeries, episodes) {
+            this.posterUrl = poster
+            this.backgroundPosterUrl = backdrop
+            this.logoUrl = logo
+            this.year = year
+            this.plot = plot
+            this.score = score
+            this.duration = duration
+            this.tags = genres
+            this.contentRating = contentRating
+            this.actors = cast.map { ActorData(Actor(it)) }
+            this.recommendations = recommendations
+            trailerId?.let { trailers.add(TrailerData("https://www.youtube.com/watch?v=$it", null, false)) }
+        }
+    }
+
+    private suspend fun fetchEpisodes(
+        seriesId: String?,
+        nonce: String?,
+        seriesUrl: String,
+        seriesTitle: String
+    ): List<Episode> {
+        if (seriesId.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val body = mutableMapOf(
+                "action" to "of_home_hero_tv_episodes",
+                "show_id" to seriesId
+            )
+            if (!nonce.isNullOrBlank()) body["nonce"] = nonce
+            val text = app.post(
+                "$mainUrl/wp-admin/admin-ajax.php",
+                data = body,
+                headers = mapOf("Referer" to seriesUrl)
+            ).text
+            val seasons = tryParseJson<TvEpisodesResponse>(text)?.data?.seasons.orEmpty()
+            seasons.flatMap { season ->
+                season.episodes.orEmpty().mapNotNull { ep ->
+                    val epId = ep.id ?: return@mapNotNull null
+                    newEpisode(LinkData(epId, "episode")) {
+                        this.name = cleanEpisodeName(ep.title, seriesTitle)
+                        this.season = ep.season ?: season.season
+                        this.episode = ep.episode
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun parseDomEpisodes(doc: Document): List<Episode> {
+        val selectedSeason = doc.selectFirst(".season-select option[selected]")
+            ?.attr("value")?.toIntOrNull()
+            ?: doc.selectFirst(".season-select option")?.attr("value")?.toIntOrNull()
+        return doc.select(".episode-card-glass").mapNotNull { card ->
+            val link = card.selectFirst("a.episode-watch-link")?.attr("href")
+                ?.ifBlank { null } ?: return@mapNotNull null
+            val epNum = Regex("""(\d+)""")
+                .find(card.selectFirst(".episode-card-kicker")?.text().orEmpty())
+                ?.groupValues?.get(1)?.toIntOrNull()
+            newEpisode(link) {
+                this.name = card.selectFirst(".episode-card-title")?.text()?.trim()
+                this.season = selectedSeason
+                this.episode = epNum
+            }
+        }
+    }
+
+    private fun cleanEpisodeName(raw: String?, seriesTitle: String): String? {
+        if (raw.isNullOrBlank()) return null
+        val clean = Parser.unescapeEntities(raw, true)
+            .replace(Regex("""\s+"""), " ").trim()
+        val segments = clean.split("–").map { it.trim() }.filter { it.isNotEmpty() }
+        var candidate = when {
+            segments.size >= 3 -> segments.drop(2).joinToString(" – ")
+            segments.size == 2 -> segments.last()
+            else -> clean
+        }
+        if (candidate.startsWith(seriesTitle, ignoreCase = true)) {
+            candidate = candidate.substring(seriesTitle.length)
+                .trim().trimStart('–', '-', ':').trim()
+        }
+        candidate = candidate.removeSuffix("…").removeSuffix("...").trim()
+        return candidate.ifBlank { null }
+    }
+
+    // ---------------- Links ----------------
+
+    override suspend fun loadLinks(
+        data: String,
+        isCasting: Boolean,
+        subtitleCallback: (SubtitleFile) -> Unit,
+        callback: (ExtractorLink) -> Unit
+    ): Boolean {
+        val linkData = tryParseJson<LinkData>(data)
+        var postId: String? = linkData?.id?.toString()
+        var type: String? = linkData?.type
+
+        if (postId.isNullOrBlank()) {
+            if (!data.startsWith("http")) return false
+            val doc = app.get(data).document
+            val frame = doc.selectFirst(".player-frame") ?: return false
+            postId = frame.attr("data-player-post-id").ifBlank { null } ?: return false
+            type = frame.attr("data-player-content-type").ifBlank { "movie" }
+        }
+
+        val apiType = if (type.equals("episode", ignoreCase = true)) "episode" else "movie"
+        val text = app.get(
+            "$mainUrl/ofx-players/$postId?type=$apiType",
+            headers = mapOf("Referer" to "$mainUrl/")
+        ).text
+        val players = tryParseJson<PlayersResponse>(text)?.data?.players.orEmpty()
+            .filter { !it.url.isNullOrBlank() }
+        if (players.isEmpty()) return false
+
+        var emitted = false
+        players.forEach { player ->
+            val playerUrl = player.url ?: return@forEach
+            loadExtractor(playerUrl, mainUrl, subtitleCallback) { link ->
+                emitted = true
+                callback(link)
+            }
+        }
+
+        // Best-effort fallback: surface the embed itself when no extractor matched.
+        if (!emitted) {
+            players.forEach { player ->
+                val playerUrl = player.url ?: return@forEach
+                val server = player.serverName?.ifBlank { null } ?: name
+                callback(
+                    newExtractorLink(server, server, playerUrl, ExtractorLinkType.VIDEO) {
+                        referer = mainUrl
+                        quality = Regex("""(\d{3,4})\s*p""").find(player.quality ?: "")
+                            ?.groupValues?.get(1)?.toIntOrNull() ?: Qualities.Unknown.value
+                    }
+                )
+            }
+        }
+        return true
+    }
+
+    // ---------------- Helpers ----------------
+
+    private fun Document.infoValue(label: String): String? {
+        val row = select(".movie-info-row").firstOrNull { element ->
+            element.selectFirst(".movie-info-label")?.text()?.trim()?.trimEnd(':')
+                ?.equals(label, ignoreCase = true) == true
+        } ?: return null
+        return row.selectFirst(".movie-info-value")?.text()?.trim()?.ifBlank { null }
+    }
+
+    private fun Document.infoLinks(label: String): List<String> {
+        val row = select(".movie-info-row").firstOrNull { element ->
+            element.selectFirst(".movie-info-label")?.text()?.trim()?.trimEnd(':')
+                ?.equals(label, ignoreCase = true) == true
+        } ?: return emptyList()
+        return row.select(".movie-info-value a")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() }
+    }
+
+    private fun parseDurationMinutes(text: String?): Int? {
+        if (text.isNullOrBlank()) return null
+        val hours = Regex("""(\d+)\s*h""").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val minutes = Regex("""(\d+)\s*m""").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val total = hours * 60 + minutes
+        return if (total > 0) total else text.filter { it.isDigit() }.toIntOrNull()
+    }
+}
