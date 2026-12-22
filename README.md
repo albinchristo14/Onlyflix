@@ -42,6 +42,10 @@ you picked and hands each embed to CloudStream's extractors; servers with a
 matching extractor play directly, and the rest are listed as fallback sources
 with their advertised quality. Pick the **Cineby** source for reliable playback.
 
+All sources are served best-quality-first (4K/2160p, then 1080p, 720p, …)
+across every provider, so whenever any provider carries a 4K encode it is
+the first source listed and the one that plays by default.
+
 ## How it works
 
 - Listings, search and details are parsed from the site's own pages

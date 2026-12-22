@@ -339,33 +339,56 @@ class OnlyflixProvider : MainAPI() {
             .filter { !it.url.isNullOrBlank() }
         if (players.isEmpty()) return false
 
-        var emitted = false
-        players.forEach { player ->
-            val playerUrl = player.url ?: return@forEach
-            if (playerUrl.contains("vpn84.xyz")) {
-                if (extractCineby(playerUrl, callback)) emitted = true
-            }
-            loadExtractor(playerUrl, mainUrl, subtitleCallback) { link ->
-                emitted = true
-                callback(link)
+        // Collect every playable link from every provider first, then emit them
+        // best-quality-first (4K/2160p, then 1080p, 720p, ...), so a 4K stream
+        // from any provider always wins over lower-quality ones.
+        val collected = mutableListOf<ExtractorLink>()
+        val collector: (ExtractorLink) -> Unit = { collected.add(it) }
+
+        // Providers most likely to carry a 4K encode are attempted first;
+        // the quality sort below makes the final order deterministic anyway.
+        val orderedPlayers = players.sortedByDescending { player ->
+            when {
+                player.url?.contains("vidfast", ignoreCase = true) == true -> 2
+                player.url?.contains("vpn84.xyz") == true -> 1
+                else -> 0
             }
         }
 
-        // Best-effort fallback: surface the embed itself when no extractor matched.
-        if (!emitted) {
-            players.forEach { player ->
-                val playerUrl = player.url ?: return@forEach
+        orderedPlayers.forEach { player ->
+            val playerUrl = player.url ?: return@forEach
+            if (playerUrl.contains("vpn84.xyz")) {
+                extractCineby(playerUrl, collector)
+            }
+            loadExtractor(playerUrl, mainUrl, subtitleCallback, collector)
+        }
+
+        if (collected.isNotEmpty()) {
+            collected.sortedByDescending { it.quality }.forEach(callback)
+            return true
+        }
+
+        // Best-effort fallback: surface the embeds themselves, best advertised
+        // quality first, when no extractor matched anywhere.
+        players
+            .mapNotNull { player ->
+                val playerUrl = player.url?.ifBlank { null } ?: return@mapNotNull null
+                val quality = Regex("""(\d{3,4})\s*p""").find(player.quality ?: "")
+                    ?.groupValues?.get(1)?.toIntOrNull() ?: Qualities.Unknown.value
+                player to (playerUrl to quality)
+            }
+            .sortedByDescending { it.second.second }
+            .forEach { (player, urlAndQuality) ->
+                val (playerUrl, quality) = urlAndQuality
                 val server = player.serverName?.ifBlank { null } ?: name
                 callback(
                     newExtractorLink(server, server, playerUrl, ExtractorLinkType.VIDEO) {
                         referer = mainUrl
-                        quality = Regex("""(\d{3,4})\s*p""").find(player.quality ?: "")
-                            ?.groupValues?.get(1)?.toIntOrNull() ?: Qualities.Unknown.value
+                        this.quality = quality
                     }
                 )
             }
-        }
-        return true
+        return players.isNotEmpty()
     }
 
     /**
